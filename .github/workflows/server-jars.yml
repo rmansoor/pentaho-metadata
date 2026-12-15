@@ -1,0 +1,105 @@
+name: server-jars
+
+# Builds and tests the pentaho-metadata jar the Pentaho Server ships (CWBA-400).
+#
+# A push to helix/11.1 keeps the jars and their POMs as the artifact "server-jars". They are published to the registry
+# the Pentaho Server build reads by rmansoor/pentaho-platform's patched-libraries workflow, not from here: that
+# registry belongs to pentaho-platform, and GitHub lets a workflow's own token publish Maven packages only to the
+# workflow's own repository.
+
+on:
+  push:
+    branches: [ 'helix/11.1' ]
+  pull_request:
+    branches: [ 'helix/11.1' ]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: server-jars-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      # Pentaho's 11.1 artifacts (parent POMs, Kettle, ...) come from rmansoor/pentaho-platform's GitHub Packages
+      # registry; those this build needs are public, so the workflow's own token can read them.
+      - name: Write Maven settings
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'EOF'
+          <settings>
+            <servers>
+              <server>
+                <id>github-packages</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+            </servers>
+            <mirrors>
+              <mirror>
+                <id>github-packages</id>
+                <mirrorOf>*,!central,!github-packages</mirrorOf>
+                <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+              </mirror>
+            </mirrors>
+            <profiles>
+              <profile>
+                <id>github-packages</id>
+                <repositories>
+                  <repository>
+                    <id>github-packages</id>
+                    <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+                    <snapshots><enabled>true</enabled></snapshots>
+                  </repository>
+                </repositories>
+                <pluginRepositories>
+                  <pluginRepository>
+                    <id>github-packages</id>
+                    <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+                    <snapshots><enabled>true</enabled></snapshots>
+                  </pluginRepository>
+                </pluginRepositories>
+              </profile>
+            </profiles>
+            <activeProfiles>
+              <activeProfile>github-packages</activeProfile>
+            </activeProfiles>
+          </settings>
+          EOF
+
+      - name: Build, unit tests and integration tests
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: mvn -B -ntp verify -DrunITs
+
+      - name: Collect the jar and its POM
+        run: |
+          mkdir server-jars
+          cp target/pentaho-metadata-11.1.0.0-SNAPSHOT.jar server-jars/pentaho-metadata.jar
+          cp pom.xml server-jars/pentaho-metadata.pom
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-jars
+          path: server-jars/
+          retention-days: 90
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports
+          path: '**/target/*-reports/'
+          retention-days: 7
