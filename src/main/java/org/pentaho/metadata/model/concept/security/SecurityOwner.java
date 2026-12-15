@@ -14,9 +14,14 @@
 package org.pentaho.metadata.model.concept.security;
 
 import java.io.Serializable;
+import java.util.Objects;
 
 /**
  * A security owner is a combination of a user or role type and the name of that user or role.
+ * <p>
+ * Two owners are equal when their type and name are equal; names are case-sensitive. Owners are the keys of
+ * {@link Security} and {@link RowLevelSecurity}, so don't change one that is already in a map: the map can't find it
+ * afterwards. Remove it, then put a new owner.
  * 
  * @author Matt
  * @since 01-NOV-2006
@@ -94,7 +99,12 @@ public class SecurityOwner implements Serializable, Cloneable, Comparable {
       return false;
     }
     SecurityOwner s = (SecurityOwner) object;
-    return getOwnerType().equals( s.getOwnerType() ) && getOwnerName().equals( s.getOwnerName() );
+    return getOwnerType() == s.getOwnerType() && Objects.equals( getOwnerName(), s.getOwnerName() );
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hash( getOwnerType(), getOwnerName() );
   }
 
   @Override

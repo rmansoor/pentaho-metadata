@@ -32,6 +32,9 @@ import org.pentaho.metadata.model.LogicalTable;
 import org.pentaho.metadata.model.SqlDataSource;
 import org.pentaho.metadata.model.SqlPhysicalModel;
 import org.pentaho.metadata.model.concept.Concept;
+import org.pentaho.metadata.model.concept.security.RowLevelSecurity;
+import org.pentaho.metadata.model.concept.security.Security;
+import org.pentaho.metadata.model.concept.security.SecurityOwner;
 import org.pentaho.metadata.model.concept.types.AggregationType;
 import org.pentaho.metadata.model.olap.OlapCalculatedMember;
 import org.pentaho.metadata.model.olap.OlapCube;
@@ -57,6 +60,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -291,6 +295,30 @@ public class XmiParserIT {
             + "&lt;entries&gt;&lt;/entries&gt;&lt;/row-level-security&gt;" ) );
 
     // Verify that the SqlDatasource is to and from successfully
+  }
+
+  /** CWBA-339: after a save and reload, owners are found by an equal, newly created key. */
+  @Test
+  public void testSecurityOwnersAreFoundAfterXmiRoundTrip() throws Exception {
+    SecurityOwner analysts = new SecurityOwner( SecurityOwner.OwnerType.ROLE, "Business Analyst" );
+    Security security = new Security();
+    security.putOwnerRights( analysts, 1 );
+    Map<SecurityOwner, String> rules = new HashMap<SecurityOwner, String>();
+    rules.put( analysts, "TRUE()" );
+
+    XmiParser parser = new XmiParser();
+    Domain domain = parser.parseXmi( getClass().getResourceAsStream( "/samples/steelwheels.xmi" ) );
+    LogicalModel model = domain.getLogicalModels().get( 0 );
+    model.setProperty( Concept.SECURITY_PROPERTY, security );
+    model.setRowLevelSecurity( new RowLevelSecurity( rules ) );
+
+    Domain reloaded = parser.parseXmi( new ReaderInputStream( new StringReader( parser.generateXmi( domain ) ) ) );
+    LogicalModel reloadedModel = reloaded.getLogicalModels().get( 0 );
+
+    SecurityOwner sameOwner = new SecurityOwner( SecurityOwner.OwnerType.ROLE, "Business Analyst" );
+    Security reloadedSecurity = (Security) reloadedModel.getProperty( Concept.SECURITY_PROPERTY );
+    assertEquals( 1, reloadedSecurity.getOwnerRights( sameOwner ) );
+    assertEquals( "TRUE()", reloadedModel.getRowLevelSecurity().getRoleBasedConstraintMap().get( sameOwner ) );
   }
 
   @Test
