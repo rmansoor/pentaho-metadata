@@ -31,7 +31,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: maven
+      # Not setup-java's own cache, which starts from nothing after every change to a pom.xml.
+      - id: m2
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: m2-server-jars-${{ hashFiles('**/pom.xml') }}
+          restore-keys: m2-server-jars-
 
       # Pentaho's 11.1 artifacts (parent POMs, Kettle, ...) come from rmansoor/pentaho-platform's GitHub Packages
       # registry; those this build needs are public, so the workflow's own token can read them.
@@ -82,7 +88,7 @@ jobs:
       - name: Build, unit tests and integration tests
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: mvn -B -ntp verify -DrunITs
+        run: .github/ci-mvn.sh -B -ntp verify -DrunITs
 
       - name: Collect the jar and its POM
         run: |
@@ -96,6 +102,19 @@ jobs:
           path: server-jars/
           retention-days: 90
           if-no-files-found: error
+
+      # Only the downloads, for later runs. Pull requests read the branch's cache and don't save their own.
+      - name: Clean the Maven repository for the cache
+        if: github.ref == 'refs/heads/helix/11.1' && steps.m2.outputs.cache-hit != 'true'
+        run: |
+          # what this build installed, and the notes about failed downloads (not those about files that don't exist)
+          find ~/.m2/repository -name maven-metadata-local.xml -exec dirname {} \; | sort -u | while read -r d; do rm -rf "$d"; done
+          { find ~/.m2/repository -name '*.lastUpdated' -exec grep -lE '\.error=.' {} + || true; } | while read -r f; do rm -f "$f"; done
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/helix/11.1' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.m2.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v4
         if: failure()
