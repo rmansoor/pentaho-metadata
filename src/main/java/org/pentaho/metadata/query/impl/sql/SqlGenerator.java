@@ -203,13 +203,7 @@ public class SqlGenerator {
       // TODO: make this key off a metadata flag vs. the
       // beginning of the table name.
 
-      String tableName = (String) businessTable.getProperty( SqlPhysicalTable.TARGET_TABLE );
-      TargetTableType type = (TargetTableType) businessTable.getProperty( SqlPhysicalTable.TARGET_TABLE_TYPE );
-      if ( type == TargetTableType.INLINE_SQL || tableName.contains( "," ) ) {
-        tableName = "(" + tableName + ")"; //$NON-NLS-1$ //$NON-NLS-2$
-      } else {
-        tableName = databaseMeta.getQuotedSchemaTableCombination( schemaName, tableName );
-      }
+      String tableName = tableReference( businessTable, schemaName, databaseMeta );
       query.addTable( tableName, databaseMeta.quoteField( tableAliases.get( businessTable ) ) );
     }
 
@@ -236,15 +230,12 @@ public class SqlGenerator {
             break;
         }
 
-        String leftTableName =
-            databaseMeta.getQuotedSchemaTableCombination( (String) relation.getFromTable().getProperty(
-                SqlPhysicalTable.TARGET_SCHEMA ), (String) relation.getFromTable().getProperty(
-                SqlPhysicalTable.TARGET_TABLE ) );
+        // the same reference as in the table list: a SQL query table in brackets, not quoted as a table's name
+        String leftTableName = tableReference( relation.getFromTable(),
+            (String) relation.getFromTable().getProperty( SqlPhysicalTable.TARGET_SCHEMA ), databaseMeta );
         String leftTableAlias = databaseMeta.quoteField( tableAliases.get( relation.getFromTable() ) );
-        String rightTableName =
-            databaseMeta.getQuotedSchemaTableCombination( (String) relation.getToTable().getProperty(
-                SqlPhysicalTable.TARGET_SCHEMA ), (String) relation.getToTable().getProperty(
-                SqlPhysicalTable.TARGET_TABLE ) );
+        String rightTableName = tableReference( relation.getToTable(),
+            (String) relation.getToTable().getProperty( SqlPhysicalTable.TARGET_SCHEMA ), databaseMeta );
         String rightTableAlias = databaseMeta.quoteField( tableAliases.get( relation.getToTable() ) );
 
         boolean legacyJoin = Boolean.TRUE.equals( model.getProperty( LEGACY_JOIN_ORDER ) );
@@ -1328,6 +1319,19 @@ public class SqlGenerator {
    * @return  string Query of the join created for specified relations.
    * @throws PentahoMetadataException
    */
+  /**
+   * How a table is named in the SQL: a SQL query table (or a list of tables) in brackets, any other table by its quoted
+   * schema and name.
+   */
+  static String tableReference( LogicalTable table, String schemaName, DatabaseMeta databaseMeta ) {
+    String tableName = (String) table.getProperty( SqlPhysicalTable.TARGET_TABLE );
+    TargetTableType type = (TargetTableType) table.getProperty( SqlPhysicalTable.TARGET_TABLE_TYPE );
+    if ( type == TargetTableType.INLINE_SQL || tableName.contains( "," ) ) {
+      return "(" + tableName + ")"; //$NON-NLS-1$ //$NON-NLS-2$
+    }
+    return databaseMeta.getQuotedSchemaTableCombination( schemaName, tableName );
+  }
+
   protected String getJoin( LogicalModel businessModel, LogicalRelationship relation,
       Map<LogicalTable, String> tableAliases, Map<String, Object> parameters, boolean genAsPreparedStatement,
       DatabaseMeta databaseMeta, String locale ) throws PentahoMetadataException {
