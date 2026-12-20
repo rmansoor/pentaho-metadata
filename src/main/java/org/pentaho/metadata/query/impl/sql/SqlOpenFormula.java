@@ -222,6 +222,7 @@ public class SqlOpenFormula implements FormulaTraversalInterface {
     this.useNamedAggregations = useNamedAggregations;
   }
 
+  /** Studio Reporting looks for this method to see that named aggregations are honoured. Keep its name. */
   List<Selection> getNamedAggregations() {
     return namedAggregations;
   }
