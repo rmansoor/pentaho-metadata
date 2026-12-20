@@ -104,6 +104,12 @@ public class SqlOpenFormula implements FormulaTraversalInterface {
 
   private boolean hasAggregateFunction = false;
 
+  /** whether an aggregation the formula names counts even when the column doesn't list it */
+  private boolean useNamedAggregations = false;
+
+  /** the columns the formula names an aggregation for, when those count as named */
+  private final List<Selection> namedAggregations = new ArrayList<Selection>();
+
   private Map<String, Object> parameters;
 
   /** the string to parse */
@@ -205,6 +211,19 @@ public class SqlOpenFormula implements FormulaTraversalInterface {
       throw new PentahoMetadataException( Messages
           .getErrorString( "SqlOpenFormula.ERROR_0003_NO_FORMULA_STRING_PROVIDED" ) ); //$NON-NLS-1$
     }
+  }
+
+  /**
+   * A query's condition is about the aggregation it names, [category.column.AVERAGE] or [category.column.NONE], as its
+   * selections are. Without this, an aggregation that is neither the column's own nor in its aggregation list is replaced
+   * by the column's own: so it stays for joins, row level security and calculated columns, whose SQL mustn't change.
+   */
+  void setUseNamedAggregations( boolean useNamedAggregations ) {
+    this.useNamedAggregations = useNamedAggregations;
+  }
+
+  List<Selection> getNamedAggregations() {
+    return namedAggregations;
   }
 
   public void setTableAliases( Map<LogicalTable, String> tableAliases ) {
@@ -429,7 +448,7 @@ public class SqlOpenFormula implements FormulaTraversalInterface {
           String aggregation = tblcol[2];
           if ( aggregation != null ) {
             AggregationType setting = AggregationType.valueOf( aggregation.toUpperCase() );
-            if ( ( column.getAggregationType() == setting ) || column.getAggregationList() != null
+            if ( useNamedAggregations || ( column.getAggregationType() == setting ) || column.getAggregationList() != null
                 && column.getAggregationList().contains( setting ) ) {
               aggsetting = setting;
             }
@@ -450,6 +469,9 @@ public class SqlOpenFormula implements FormulaTraversalInterface {
 
         selectionMap.put( fieldName, selection );
         selections.add( selection );
+        if ( useNamedAggregations && aggsetting != null ) {
+          namedAggregations.add( selection );
+        }
       }
     }
   }

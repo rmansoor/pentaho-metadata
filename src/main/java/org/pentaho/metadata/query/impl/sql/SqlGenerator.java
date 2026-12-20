@@ -513,9 +513,12 @@ public class SqlGenerator {
     for ( Constraint constraint : conditions ) {
       SqlOpenFormula formula =
           new SqlOpenFormula( model, databaseMeta, constraint.getFormula(), null, parameters, genAsPreparedStatement );
+      formula.setUseNamedAggregations( true );
       formula.parseAndValidate();
       constraintFormulaMap.put( constraint, formula );
     }
+    checkNamedAggregations( model, selections, conditions, constraintFormulaMap, parameters, genAsPreparedStatement,
+        databaseMeta );
     if ( securityConstraint != null ) {
       SqlOpenFormula formula =
           new SqlOpenFormula( model, databaseMeta, securityConstraint.getFormula(), null, parameters,
@@ -795,6 +798,74 @@ public class SqlGenerator {
       }
     }
     return false;
+  }
+
+  /**
+   * Refuses conditions with a named aggregation that SQL can't do as written, rather than answering something else. A
+   * condition on rows goes to WHERE and one on aggregated values to HAVING, which applies to what WHERE left: the two can
+   * only be joined with AND. Conditions that name no aggregation aren't looked at, except beside one that does.
+   */
+  private static void checkNamedAggregations( LogicalModel model, List<Selection> selections,
+      List<Constraint> conditions, Map<Constraint, SqlOpenFormula> constraintFormulaMap,
+      Map<String, Object> parameters, boolean genAsPreparedStatement, DatabaseMeta databaseMeta )
+    throws PentahoMetadataException {
+    Constraint previous = null;
+    for ( Constraint condition : conditions ) {
+      SqlOpenFormula formula = constraintFormulaMap.get( condition );
+      boolean named = !formula.getNamedAggregations().isEmpty();
+      if ( previous != null ) {
+        SqlOpenFormula before = constraintFormulaMap.get( previous );
+        CombinationType type = condition.getCombinationType();
+        if ( ( named || !before.getNamedAggregations().isEmpty() ) && before.hasAggregate() != formula.hasAggregate()
+            && ( type == CombinationType.OR || type == CombinationType.OR_NOT ) ) {
+          throw new PentahoMetadataException( Messages.getErrorString(
+              "SqlGenerator.ERROR_0018_ROWS_OR_AGGREGATE", previous.getFormula(), condition.getFormula() ) ); //$NON-NLS-1$
+        }
+      }
+      if ( named && formula.hasAggregate() ) {
+        for ( Selection column : formula.getSelections() ) {
+          if ( !column.hasAggregate() && !isSelectedAsIs( column, selections ) ) {
+            throw new PentahoMetadataException( Messages.getErrorString(
+                "SqlGenerator.ERROR_0019_ROWS_AND_AGGREGATE_IN_ONE", condition.getFormula() ) ); //$NON-NLS-1$
+          }
+        }
+      }
+      for ( Selection column : formula.getNamedAggregations() ) {
+        LogicalColumn c = column.getLogicalColumn();
+        if ( column.getAggregationType() != c.getAggregationType()
+            && aggregatesItself( model, c, parameters, genAsPreparedStatement, databaseMeta ) ) {
+          throw new PentahoMetadataException( Messages.getErrorString(
+              "SqlGenerator.ERROR_0020_COLUMN_AGGREGATES_ITSELF", condition.getFormula(), c.getId() ) ); //$NON-NLS-1$
+        }
+      }
+      previous = condition;
+    }
+  }
+
+  private static boolean isSelectedAsIs( Selection column, List<Selection> selections ) {
+    for ( Selection selection : selections ) {
+      if ( !selection.hasAggregate() && selection.getLogicalColumn().getId().equals( column.getLogicalColumn().getId() ) ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether a column is a calculation that aggregates already, such as SUM(A) / SUM(B). */
+  private static boolean aggregatesItself( LogicalModel model, LogicalColumn column, Map<String, Object> parameters,
+      boolean genAsPreparedStatement, DatabaseMeta databaseMeta ) {
+    if ( column.getProperty( SqlPhysicalColumn.TARGET_COLUMN_TYPE ) != TargetColumnType.OPEN_FORMULA ) {
+      return false;
+    }
+    try {
+      SqlOpenFormula formula =
+          new SqlOpenFormula( model, column.getLogicalTable(), databaseMeta, (String) column
+              .getProperty( SqlPhysicalColumn.TARGET_COLUMN ), null, parameters, genAsPreparedStatement );
+      formula.parseAndValidate();
+      return formula.hasAggregate() || formula.hasAggregateFunction();
+    } catch ( PentahoMetadataException e ) {
+      return false; // not a formula after all: getBusinessColumnSQL uses it as it is, and warns
+    }
   }
 
   /**
